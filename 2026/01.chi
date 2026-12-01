@@ -1,0 +1,33 @@
+import std/io.file { readString }
+import std/lang.map  { emptyMap }
+
+//val input = "01.txt.tst"
+val input = "01.txt"
+
+// bugs
+// - cant split code to different lines 
+// - didn't infer the `it` argument in map  (Ambiguous method 'toInt' on a receiver of unknown type: found in std/lang.float, std/lang.string.)
+// - inconsistency in stdlib: sort doesn't return an array, reverse does 
+// - printing map prints its bare representation, not just contents
+
+val ids = readString(input).trim().split("\n").map { it:string -> it.toInt() }
+
+val counts = emptyMap[int, int]()
+for id in ids {
+  counts.put(id, counts.getOrDefault(id, 0)  + 1)
+}
+
+val arr = []
+counts.forEach  { id, cnt -> 
+  println("$id, $cnt")
+  arr.push([cnt, id])
+}
+
+arr.sortWith { a, b -> a[1] < b[1] }
+
+val part1 = arr.pop()[2] * arr.pop()[2] * arr.pop()[2]
+val part2 = arr[1][2] * arr[2][2] * arr[3][2]
+
+println("Part 1: $part1")
+println("Part 2: $part2")
+
