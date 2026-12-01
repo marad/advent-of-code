@@ -1,0 +1,10 @@
+import std/io.file { readString }
+
+val input = "DAY.txt.tst"
+// val input = "DAY.txt"
+
+val lines = readString(input).trim().split("\n")
+
+for line in lines {
+    println(line)
+}
