@@ -1,0 +1,12 @@
+
+// generator to get characters of a string
+fn chars(s: string): () -> Option[string] {
+    var i = 0
+    {
+        if i < s.len() {
+            i += 1
+            s.substring(i, i)
+        }
+    }
+}
+

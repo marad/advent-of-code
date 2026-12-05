@@ -1,0 +1,101 @@
+import std/io.file { readString }
+import std/lang.option { Option }
+
+// generator to get characters of a string
+fn chars(s: string): () -> Option[string] {
+    var i = 0
+    {
+        if i < s.len() {
+            i += 1
+            s.substring(i, i)
+        }
+    }
+}
+
+// val input = "02.txt.tst"
+//val input = "02.txt.tst2"
+ val input = "02.txt"
+
+// r o y g b v
+// 0 1 2 3 4 5
+
+
+// compiler bugs
+// - unhelpful error when `else` is missing on `when` and type inference fails (type is expected)
+// - getting the letter by index from string gives confusing error
+// - string is not iterable through for loop
+
+fn asMath(wp: string): int {
+    when { 
+        wp == "r" -> 0
+        wp == "o" -> 1
+        wp == "y" -> 2
+        wp == "g" -> 3
+        wp == "b" -> 4
+        wp == "v" -> 5
+        else -> 0
+    }
+}
+
+fn distTo(pos: int, target: int): int {
+    val tmp = (target - pos) % 6
+    if tmp == 0 { 6 } else { tmp }
+}
+
+val lines = readString(input).trim().split("\n")
+val line = lines[1]
+
+
+var part1 = 0
+for ch in line.chars() { 
+    val d = part1.distTo(ch.asMath())
+    //println("At $pos ${pos % 6} Moving to ${ch.asMath()} - dist $d")
+    part1 = part1  + d
+}
+
+println("Part 1: $part1")
+
+
+// part 2
+
+type Waypoint = { color: int, count: int, dist: int, char: string }
+type Waypoints = array[Waypoint]
+fn toWaypoints(program: string): Waypoints {
+    val counts = emptyMap[int, int]()
+    for ch in program.chars() {
+        counts.put(ch, counts.getOrDefault(ch, 0)  + 1)
+    }
+    val result = []
+    counts.forEach  { ch, count -> 
+        result.push({
+            color: ch.asMath(), count: count, dist: 0, char: ch
+        })
+    }
+    result
+}
+
+fn updateDists(wps: Waypoints, pos: int) { 
+    wps.forEach { wp -> 
+        wp.dist = pos.distTo(wp.color)
+    }
+}
+
+fn distance(a: Waypoint, b: Waypoint): bool { 
+    a.dist > b.dist
+}
+
+val wps = line.toWaypoints()
+var pos = 0
+while(wps.size() >  0)  {
+    wps.updateDists(pos)
+    wps.sortWith(distance)
+    
+    val next = wps[1]
+    pos += next.dist
+    next.count -= 1
+    if next.count <= 0 {
+        wps.removeAt(1)
+    }
+}
+
+println("Part 2: $pos")

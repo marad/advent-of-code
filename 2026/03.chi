@@ -1,0 +1,94 @@
+import std/io.file { readString }
+import std/utils { range }
+import std/lang.set { Set, emptySet }
+
+//val input = "03.txt.tst"
+// val input = "03.txt.tst2"
+ val input = "03.txt"
+
+// stdlib bugs
+// - std/lang.any hashCode returns 0 for records, so a Set of records puts everything in one bucket and contains scans linearly (equals is structural, hash is not)
+
+// [row, col]
+type TreePosition = array[int]
+
+// rows[r] holds the columns of trees in row r, in increasing order
+type Forest = { rows: array[array[int]], trees: Set[TreePosition], positions: array[TreePosition] }
+
+fn parseForest(text: string): Forest {
+    val rows: array[array[int]] = []
+    val trees = emptySet[TreePosition]()
+    val positions: array[TreePosition] = []
+    for r, line in text.trim().split("\n") {
+        val cols: array[int] = []
+        for c in range(1, line.len() + 1) {
+            if line.substring(c, c) == "#" {
+                cols.push(c)
+                trees.add([r, c])
+                positions.push([r, c])
+            }
+        }
+        rows.push(cols)
+    }
+    { rows: rows, trees: trees, positions: positions }
+}
+
+fn hasTree(forest: Forest, r: int, c: int): bool {
+    forest.trees.contains([r, c])
+}
+
+// (r, c) is the top-left corner; every tree to its right in row r is a candidate top-right corner
+fn countSquaresFrom(forest: Forest, r: int, c: int): int {
+    var count = 0
+    for right in forest.rows[r] {
+        if right > c {
+            val k = right - c
+            if forest.hasTree(r + k, c) && forest.hasTree(r + k, right) {
+                count += 1
+            }
+        }
+    }
+    count
+}
+
+fn countSquares(forest: Forest): int {
+    var count = 0
+    for r, cols in forest.rows {
+        for c in cols {
+            count += forest.countSquaresFrom(r, c)
+        }
+    }
+    count
+}
+
+// part 2
+
+// a and b are adjacent corners; the square can lie on either side of the a-b edge
+fn countSquaresOnEdge(forest: Forest, a: TreePosition, b: TreePosition): int {
+    val dr = b[1] - a[1]
+    val dc = b[2] - a[2]
+    var count = 0
+    if forest.hasTree(a[1] - dc, a[2] + dr) && forest.hasTree(b[1] - dc, b[2] + dr) {
+        count += 1
+    }
+    if forest.hasTree(a[1] + dc, a[2] - dr) && forest.hasTree(b[1] + dc, b[2] - dr) {
+        count += 1
+    }
+    count
+}
+
+fn countRotatedSquares(forest: Forest): int {
+    val positions = forest.positions
+    var count = 0
+    for i in range(1, positions.size() + 1) {
+        for j in range(i + 1, positions.size() + 1) {
+            count += forest.countSquaresOnEdge(positions[i], positions[j])
+        }
+    }
+    // each square has 4 edges, so it is found 4 times
+    count / 4
+}
+
+val forest = parseForest(readString(input))
+println("Part 1: ${forest.countSquares()}")
+println("Part 2: ${forest.countRotatedSquares()}")

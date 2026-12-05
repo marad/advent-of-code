@@ -1,0 +1,61 @@
+import std/io.file { readString }
+import std/lang.option { Option }
+import std/lang.map { emptyMap }
+import std/lang.set { emptySet }
+
+val chars = eval("import std/lang.option { Option }\n" + readString("util.chi")).chars as (string) -> () -> Option[string]
+
+//val input = "04.txt.tst"
+val input = "04.txt"
+
+val lines = readString(input).trim().split("\n")
+
+// group = positions i, i+l, i+2l, ...; each group must hold at most one known color
+fn fitsLength(line: string, l: int): bool {
+    val groupColor = emptyMap[int, string]()
+    var i = 0
+    for ch in line.chars() {
+        if ch != "?" {
+            val g = i % l
+            val c = groupColor.get(g)
+            if c == unit {
+                groupColor.put(g, ch)
+            } else if (c as string) != ch {
+                return false
+            }
+        }
+        i += 1
+    }
+    true
+}
+
+fn countColors(line: string): int {
+    val colors = emptySet[string]()
+    for ch in line.chars() {
+        if ch != "?" {
+            colors.add(ch)
+        }
+    }
+    colors.size()
+}
+
+fn minPatternLength(line: string): int {
+    var l = countColors(line)
+    if l < 1 {
+        l = 1
+    }
+    while !fitsLength(line, l) {
+        l += 1
+    }
+    l
+}
+
+var total = 0
+for line in lines {
+    val n = minPatternLength(line)
+    total += n
+}
+println("Part 1: $total")
+
+val barcode = lines.joinToStringWithSeparator("")
+println("Part 2: ${minPatternLength(barcode)}")

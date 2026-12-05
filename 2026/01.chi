@@ -4,11 +4,14 @@ import std/lang.map  { emptyMap }
 //val input = "01.txt.tst"
 val input = "01.txt"
 
-// bugs
+// compiler bugs
 // - cant split code to different lines 
 // - didn't infer the `it` argument in map  (Ambiguous method 'toInt' on a receiver of unknown type: found in std/lang.float, std/lang.string.)
-// - inconsistency in stdlib: sort doesn't return an array, reverse does 
 // - printing map prints its bare representation, not just contents
+
+// stdlib bugs
+// - inconsistency in stdlib: sort doesn't return an array, reverse does 
+
 
 val ids = readString(input).trim().split("\n").map { it:string -> it.toInt() }
 
