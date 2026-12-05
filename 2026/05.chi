@@ -7,17 +7,16 @@ val input = "05.txt"
 type Button = (int) -> int
 
 fn toOctal(n: int): int {
-    if n == 0 {
-        return 0
-    }
     var x = n
-    var digits = ""
+    var result = 0
+    var place = 1
     while x > 0 {
         val rem = x % 8
-        digits = "${rem}${digits}"
+        result += rem * place
+        place *= 10
         x = (x - rem) / 8
     }
-    digits.toInt()
+    result
 }
 
 fn parseButton(token: string): Button {
