@@ -1,10 +1,97 @@
 import std/io.file { readString }
+import std/lang.set { Set, emptySet }
 
-val input = "05.txt.tst"
-// val input = "05.txt"
+//val input = "05.txt.tst"
+val input = "05.txt"
 
-val lines = readString(input).trim().split("\n")
+type Button = (int) -> int
 
-for line in lines {
-    println(line)
+fn toOctal(n: int): int {
+    if n == 0 {
+        return 0
+    }
+    var x = n
+    var digits = ""
+    while x > 0 {
+        val rem = x % 8
+        digits = "${rem}${digits}"
+        x = (x - rem) / 8
+    }
+    digits.toInt()
 }
+
+fn parseButton(token: string): Button {
+    val body = token.substring(2, token.len() - 1)
+    if body == "oct" {
+        { v: int -> toOctal(v) }
+    } else if body == "bksp" {
+        { v: int -> (v - (v % 10)) / 10 }
+    } else if body.startsWith("*") {
+        val a = body.substring(2, body.len()).toInt()
+        { v: int -> v * a }
+    } else if body.startsWith("/") {
+        val a = body.substring(2, body.len()).toInt()
+        { v: int -> (v - (v % a)) / a }
+    } else if body.contains("->") {
+        val parts = body.split("->")
+        val from = parts[1]
+        val to = parts[2]
+        { v: int -> "$v".replace(from, to).toInt() }
+    } else {
+        val aStr = body
+        val a = aStr.toInt()
+        { v: int -> if v == 0 { a } else { "${v}${aStr}".toInt() } }
+    }
+}
+
+fn parseButtons(text: string): array[Button] {
+    val buttons = []
+    for token in text.trim().split(" ") {
+        if token.len() > 0 {
+            buttons.push(parseButton(token))
+        }
+    }
+    buttons
+}
+
+fn explore(value: int, remaining: int, buttons: array[Button], memo: Set[string], reachable: Set[int]) {
+    val key = "${value}:${remaining}"
+    if !memo.contains(key) {
+        memo.add(key)
+        reachable.add(value)
+        if remaining > 0 {
+            for button in buttons {
+                explore(button(value), remaining - 1, buttons, memo, reachable)
+            }
+        }
+    }
+}
+
+val buttons = parseButtons(readString(input))
+val memo: Set[string] = emptySet()
+val reachable: Set[int] = emptySet()
+
+explore(0, 3, buttons, memo, reachable)
+
+println("Part 1: ${reachable.toArray().sum()}")
+
+fn exploreAll(buttons: array[Button]): Set[int] {
+    val visited = emptySet()
+    val queue = [0]
+    visited.add(0)
+    var head = 1
+    while head <= queue.size() {
+        val current = queue[head]
+        head += 1
+        for button in buttons {
+            val nextVal = button(current)
+            if nextVal <= 9999 && !visited.contains(nextVal) {
+                visited.add(nextVal)
+                queue.push(nextVal)
+            }
+        }
+    }
+    visited
+}
+
+println("Part 2: ${exploreAll(buttons).toArray().sum()}")
