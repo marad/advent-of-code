@@ -22,24 +22,24 @@ fn toOctal(n: int): int {
 fn parseButton(token: string): Button {
     val body = token.substring(2, token.len() - 1)
     if body == "oct" {
-        { v: int -> toOctal(v) }
+        { v -> toOctal(v) }
     } else if body == "bksp" {
-        { v: int -> (v - (v % 10)) / 10 }
+        { v -> (v - (v % 10)) / 10 }
     } else if body.startsWith("*") {
         val a = body.substring(2, body.len()).toInt()
-        { v: int -> v * a }
+        { v -> v * a }
     } else if body.startsWith("/") {
         val a = body.substring(2, body.len()).toInt()
-        { v: int -> (v - (v % a)) / a }
+        { v -> (v - (v % a)) / a }
     } else if body.contains("->") {
         val parts = body.split("->")
         val from = parts[1]
         val to = parts[2]
-        { v: int -> "$v".replace(from, to).toInt() }
+        { v -> "$v".replace(from, to).toInt() }
     } else {
         val aStr = body
         val a = aStr.toInt()
-        { v: int -> if v == 0 { a } else { "${v}${aStr}".toInt() } }
+        { v -> if v == 0 { a } else { "${v}${aStr}".toInt() } }
     }
 }
 
@@ -67,8 +67,8 @@ fn explore(value: int, remaining: int, buttons: array[Button], memo: Set[string]
 }
 
 val buttons = parseButtons(readString(input))
-val memo: Set[string] = emptySet()
-val reachable: Set[int] = emptySet()
+val memo = emptySet()
+val reachable = emptySet()
 
 explore(0, 3, buttons, memo, reachable)
 
