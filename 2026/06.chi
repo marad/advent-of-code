@@ -1,0 +1,210 @@
+import std/io.file { readString }
+import std/lang.map { Map, emptyMap }
+import std/lang.option { Option }
+import std/lang.set { Set, emptySet }
+import std/utils { range }
+
+//val input = "06.txt.tst"
+val input = "06.txt"
+
+val lines = readString(input).trim().split("\n")
+
+type Graph = Map[string, Set[string]]
+type Coord = { x: int, y: int }
+
+// stdlib: warto dodać do std/lang.option coś w stylu getOrCompute
+// stdlib: warto dodać do std/lang.map coś w stylu getOrPut(map, key, compute)
+fn getOrCompute[T](opt: Option[T], compute: () -> T): T {
+    if opt is unit {
+        compute()
+    } else {
+        opt as T
+    }
+}
+
+fn getOrCreateNeighbors(graph: Graph, id: string): Set[string] {
+    graph.get(id).getOrCompute {
+        val s: Set[string] = emptySet()
+        graph.put(id, s)
+        s
+    }
+}
+
+fn getNeighbors(graph: Graph, id: string): Set[string] {
+    graph.get(id)
+}
+
+fn buildGraph(lines: array[string]): Graph {
+    val graph: Graph = emptyMap()
+    for line in lines {
+        val parts = line.trim().split("-")
+        if parts.size() == 2 {
+            val left = parts[1].trim()
+            val leftNeighbors = getOrCreateNeighbors(graph, left)
+            for other in parts[2].split(",") {
+                val right = other.trim()
+                if right.len() > 0 {
+                    leftNeighbors.add(right)
+                    val rightNeighbors = getOrCreateNeighbors(graph, right)
+                    rightNeighbors.add(left)
+                }
+            }
+        }
+    }
+    graph
+}
+
+fn findCorners(graph: Graph): array[string] {
+    val corners: array[string] = []
+    graph.forEach { id: string, neighbors: Set[string] ->
+        if neighbors.size() == 2 {
+            corners.push(id)
+        }
+    }
+    corners
+}
+
+fn buildSides(graph: Graph): array[array[string]] {
+    val corners = findCorners(graph)
+    corners.sort()
+    val startCorner = corners[1]
+    val startNeighbors = getNeighbors(graph, startCorner).toArray()
+    startNeighbors.sort()
+
+    val sides: array[array[string]] = []
+    var prev = startCorner
+    var curr = startNeighbors[1]
+    var side: array[string] = [startCorner]
+
+    var done = false
+    while !done {
+        side.push(curr)
+        val neighbors = getNeighbors(graph, curr).toArray()
+
+        if neighbors.size() == 2 {
+            sides.push(side)
+            if curr == startCorner {
+                done = true
+            } else {
+                side = [curr]
+                val nextId = if neighbors[1] == prev { neighbors[2] } else { neighbors[1] }
+                prev = curr
+                curr = nextId
+            }
+        } else {
+            var nextId = ""
+            for nb in neighbors {
+                if nb != prev && getNeighbors(graph, nb).size() <= 3 {
+                    nextId = nb
+                }
+            }
+            prev = curr
+            curr = nextId
+        }
+    }
+
+    sides
+}
+
+fn findSideMidpoints(sides: array[array[string]]): array[string] {
+    val midpoints: array[string] = []
+    for side in sides {
+        val midIndex = (side.size() + 1) / 2
+        midpoints.push(side[midIndex])
+    }
+    midpoints
+}
+
+fn findMiddle(graph: Graph, midpoints: array[string]): string {
+    val visited: array[Set[string]] = []
+    val frontiers: array[array[string]] = []
+
+    for mid in midpoints {
+        val s: Set[string] = emptySet()
+        s.add(mid)
+        visited.push(s)
+        frontiers.push([mid])
+    }
+
+    while frontiers[1].size() > 0 {
+        for i in range(1, 5) {
+            val nextFrontier: array[string] = []
+            for id in frontiers[i] {
+                for nb in getNeighbors(graph, id).toArray() {
+                    if !visited[i].contains(nb) {
+                        visited[i].add(nb)
+                        nextFrontier.push(nb)
+                    }
+                }
+            }
+            frontiers[i] = nextFrontier
+        }
+
+        for id in frontiers[1] {
+            if visited[2].contains(id) && visited[3].contains(id) && visited[4].contains(id) {
+                return id
+            }
+        }
+    }
+
+    ""
+}
+
+fn assignCoords(graph: Graph, topRow: array[string]): Map[string, Coord] {
+    val coords: Map[string, Coord] = emptyMap()
+    val sideLen = topRow.size()
+    var currentRow = topRow
+
+    for i in range(1, sideLen + 1) {
+        coords.put(currentRow[i], { x: i - 1, y: 0 })
+    }
+
+    for y in range(1, sideLen) {
+        val nextRow: array[string] = []
+        for i in range(1, sideLen + 1) {
+            val id = currentRow[i]
+            var below = ""
+            for nb in getNeighbors(graph, id).toArray() {
+                if !coords.has(nb) {
+                    below = nb
+                }
+            }
+            coords.put(below, { x: i - 1, y: y })
+            nextRow.push(below)
+        }
+        currentRow = nextRow
+    }
+
+    coords
+}
+
+fn flipX(coords: Map[string, Coord], sideLen: int): Map[string, Coord] {
+    coords.mapValues { id: string, c: Coord -> { x: (sideLen - 1) - c.x, y: c.y } }
+}
+
+fn flipY(coords: Map[string, Coord], sideLen: int): Map[string, Coord] {
+    coords.mapValues { id: string, c: Coord -> { x: c.x, y: (sideLen - 1) - c.y } }
+}
+
+fn shift(coords: Map[string, Coord], dx: int, dy: int): Map[string, Coord] {
+    coords.mapValues { id: string, c: Coord -> { x: c.x + dx, y: c.y + dy } }
+}
+
+val graph = buildGraph(lines)
+val sides = buildSides(graph)
+val midpoints = findSideMidpoints(sides)
+val middle = findMiddle(graph, midpoints)
+
+println("Part 1: $middle")
+
+val sideLen = sides[1].size()
+val coords = assignCoords(graph, sides[1]).shift(20, 26)
+println("Part 2:")
+for id in ["1", "2", "3", "2026"] {
+    if coords.has(id) {
+        val c = coords.get(id)
+        println("  $id -> ${c.x},${c.y}")
+    } else {
+        println("  $id -> brak")
+    }
+}

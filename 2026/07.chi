@@ -1,0 +1,491 @@
+import std/io.file { readString }
+import std/lang.map { Map, emptyMap }
+
+//val input = "07.txt.tst"
+val input = "07.txt"
+
+val lines = readString(input).trim().split("\n")
+
+
+// Adapted Hindley-Millner algorithm (yes the type inference one).
+// There is probably a better and less convoluted way of solving this
+// but probably less fancy one!
+
+
+data Instr = At(name: string, x: int, y: int)
+    | From(name: string, ref: string, x: int, y: int)
+    | Between(name: string, start: string, end: string)
+
+data Expr = Point(x: int, y: int)
+    | Var(name: string)
+    | Translate(p: Expr, dx: int, dy: int)
+    | Mid(a: Expr, b: Expr)
+    | Extrap(mid: Expr, other: Expr)
+
+fn parseInt(s: string): int {
+    val clean = if s.startsWith("+") { s.substring(2, s.len()) } else { s }
+    clean.toInt() + 0
+}
+
+fn parseInstr(parts: array[string]): Instr {
+    val name = parts[1]
+    if parts[3] == "at" {
+        val coords = parts[4].split(",")
+        At(name, parseInt(coords[1]), parseInt(coords[2]))
+    } else if parts[3] == "between" {
+        Between(name, parts[4], parts[6])
+    } else {
+        val coords = parts[3].split(",")
+        From(name, parts[5], parseInt(coords[1]), parseInt(coords[2]))
+    }
+}
+
+fn parseInstrs(lines: array[string]): array[Instr] {
+    val result: array[Instr] = []
+    for line in lines {
+        val trimmed = line.trim()
+        if trimmed.len() > 0 {
+            result.push(parseInstr(trimmed.split(" ")))
+        }
+    }
+    result
+}
+
+fn exprEq(a: Expr, b: Expr): bool {
+    if a is Point && b is Point {
+        val pa = a as Point
+        val pb = b as Point
+        pa.x == pb.x && pa.y == pb.y
+    } else if a is Var && b is Var {
+        val va = a as Var
+        val vb = b as Var
+        va.name == vb.name
+    } else if a is Translate && b is Translate {
+        val ta = a as Translate
+        val tb = b as Translate
+        ta.dx == tb.dx && ta.dy == tb.dy && exprEq(ta.p, tb.p)
+    } else if a is Mid && b is Mid {
+        val ma = a as Mid
+        val mb = b as Mid
+        (exprEq(ma.a, mb.a) && exprEq(ma.b, mb.b)) || (exprEq(ma.a, mb.b) && exprEq(ma.b, mb.a))
+    } else if a is Extrap && b is Extrap {
+        val ea = a as Extrap
+        val eb = b as Extrap
+        exprEq(ea.mid, eb.mid) && exprEq(ea.other, eb.other)
+    } else {
+        false
+    }
+}
+
+fn occurs(v: string, e: Expr): bool {
+    if e is Point {
+        false
+    } else if e is Var {
+        (e as Var).name == v
+    } else if e is Translate {
+        occurs(v, (e as Translate).p)
+    } else if e is Mid {
+        val m = e as Mid
+        occurs(v, m.a) || occurs(v, m.b)
+    } else {
+        val ex = e as Extrap
+        occurs(v, ex.mid) || occurs(v, ex.other)
+    }
+}
+
+fn makeTranslate(p: Expr, dx: int, dy: int): Expr {
+    if dx == 0 && dy == 0 {
+        p
+    } else if p is Point {
+        val pt = p as Point
+        Point(pt.x + dx, pt.y + dy)
+    } else if p is Translate {
+        val t = p as Translate
+        val ndx = t.dx + dx
+        val ndy = t.dy + dy
+        if ndx == 0 && ndy == 0 {
+            t.p
+        } else {
+            Translate(t.p, ndx, ndy)
+        }
+    } else {
+        Translate(p, dx, dy)
+    }
+}
+
+fn simplify(e: Expr): Expr {
+    if e is Point || e is Var {
+        e
+    } else if e is Translate {
+        val t = e as Translate
+        makeTranslate(simplify(t.p), t.dx, t.dy)
+    } else if e is Mid {
+        val m = e as Mid
+        val sa = simplify(m.a)
+        val sb = simplify(m.b)
+
+        var baseA = sa
+        var adx = 0
+        var ady = 0
+        if sa is Translate {
+            val ta = sa as Translate
+            baseA = ta.p
+            adx = ta.dx
+            ady = ta.dy
+        }
+
+        var baseB = sb
+        var bdx = 0
+        var bdy = 0
+        if sb is Translate {
+            val tb = sb as Translate
+            baseB = tb.p
+            bdx = tb.dx
+            bdy = tb.dy
+        }
+
+        val sumX = adx + bdx
+        val sumY = ady + bdy
+        if (adx != 0 || ady != 0 || bdx != 0 || bdy != 0) && sumX % 2 == 0 && sumY % 2 == 0 {
+            val inner = if baseA is Point && baseB is Point {
+                val pa = baseA as Point
+                val pb = baseB as Point
+                Point((pa.x + pb.x) / 2, (pa.y + pb.y) / 2)
+            } else if exprEq(baseA, baseB) {
+                baseA
+            } else if baseA is Extrap && exprEq((baseA as Extrap).other, baseB) {
+                (baseA as Extrap).mid
+            } else if baseB is Extrap && exprEq((baseB as Extrap).other, baseA) {
+                (baseB as Extrap).mid
+            } else {
+                Mid(baseA, baseB)
+            }
+            makeTranslate(inner, sumX / 2, sumY / 2)
+        } else if sa is Point && sb is Point {
+            val pa = sa as Point
+            val pb = sb as Point
+            Point((pa.x + pb.x) / 2, (pa.y + pb.y) / 2)
+        } else if exprEq(sa, sb) {
+            sa
+        } else if sa is Extrap && exprEq((sa as Extrap).other, sb) {
+            (sa as Extrap).mid
+        } else if sb is Extrap && exprEq((sb as Extrap).other, sa) {
+            (sb as Extrap).mid
+        } else {
+            Mid(sa, sb)
+        }
+    } else {
+        val ex = e as Extrap
+        val sm = simplify(ex.mid)
+        val so = simplify(ex.other)
+
+        var baseM = sm
+        var mdx = 0
+        var mdy = 0
+        if sm is Translate {
+            val tm = sm as Translate
+            baseM = tm.p
+            mdx = tm.dx
+            mdy = tm.dy
+        }
+
+        var baseO = so
+        var odx = 0
+        var ody = 0
+        if so is Translate {
+            val to = so as Translate
+            baseO = to.p
+            odx = to.dx
+            ody = to.dy
+        }
+
+        val inner = if baseM is Point && baseO is Point {
+            val pm = baseM as Point
+            val po = baseO as Point
+            Point(2 * pm.x - po.x, 2 * pm.y - po.y)
+        } else if exprEq(baseM, baseO) {
+            baseM
+        } else if baseO is Extrap && exprEq(baseM, (baseO as Extrap).mid) {
+            (baseO as Extrap).other
+        } else if baseO is Extrap && baseM is Point && (baseO as Extrap).mid is Point {
+            val eo = baseO as Extrap
+            val pm = baseM as Point
+            val pm2 = eo.mid as Point
+            makeTranslate(eo.other, 2 * (pm.x - pm2.x), 2 * (pm.y - pm2.y))
+        } else if baseM is Mid {
+            val mm = baseM as Mid
+            if exprEq(mm.a, baseO) {
+                mm.b
+            } else if exprEq(mm.b, baseO) {
+                mm.a
+            } else if mm.a is Translate && exprEq((mm.a as Translate).p, baseO) {
+                val ta = mm.a as Translate
+                makeTranslate(mm.b, ta.dx, ta.dy)
+            } else if mm.b is Translate && exprEq((mm.b as Translate).p, baseO) {
+                val tb = mm.b as Translate
+                makeTranslate(mm.a, tb.dx, tb.dy)
+            } else {
+                Extrap(baseM, baseO)
+            }
+        } else {
+            Extrap(baseM, baseO)
+        }
+
+        makeTranslate(inner, 2 * mdx - odx, 2 * mdy - ody)
+    }
+}
+
+fn applySubstRec(subst: Map[string, Expr], e: Expr, cache: Map[string, Expr]): Expr {
+    if e is Point {
+        e
+    } else if e is Var {
+        val v = (e as Var).name
+        val cached = cache.get(v)
+        if cached != unit {
+            cached as Expr
+        } else {
+            val s = subst.get(v)
+            val res = if s == unit {
+                e
+            } else {
+                applySubstRec(subst, s as Expr, cache)
+            }
+            cache.put(v, res)
+            res
+        }
+    } else if e is Translate {
+        val t = e as Translate
+        simplify(Translate(applySubstRec(subst, t.p, cache), t.dx, t.dy))
+    } else if e is Mid {
+        val m = e as Mid
+        simplify(Mid(applySubstRec(subst, m.a, cache), applySubstRec(subst, m.b, cache)))
+    } else {
+        val ex = e as Extrap
+        simplify(Extrap(applySubstRec(subst, ex.mid, cache), applySubstRec(subst, ex.other, cache)))
+    }
+}
+
+fn applySubst(subst: Map[string, Expr], e: Expr): Expr {
+    val cache: Map[string, Expr] = emptyMap()
+    applySubstRec(subst, e, cache)
+}
+
+fn countVar(v: string, e: Expr): int {
+    if e is Point {
+        0
+    } else if e is Var {
+        if (e as Var).name == v { 1 } else { 0 }
+    } else if e is Translate {
+        countVar(v, (e as Translate).p)
+    } else if e is Mid {
+        val m = e as Mid
+        countVar(v, m.a) + countVar(v, m.b)
+    } else {
+        val ex = e as Extrap
+        countVar(v, ex.mid) + countVar(v, ex.other)
+    }
+}
+
+fn collectVars(e: Expr, out: array[string]) {
+    if e is Var {
+        out.push((e as Var).name)
+    } else if e is Translate {
+        collectVars((e as Translate).p, out)
+    } else if e is Mid {
+        val m = e as Mid
+        collectVars(m.a, out)
+        collectVars(m.b, out)
+    } else if e is Extrap {
+        val ex = e as Extrap
+        collectVars(ex.mid, out)
+        collectVars(ex.other, out)
+    }
+}
+
+fn isolate(v: string, side: Expr, other: Expr): Expr {
+    if side is Var {
+        simplify(other)
+    } else if side is Translate {
+        val t = side as Translate
+        isolate(v, t.p, simplify(makeTranslate(other, 0 - t.dx, 0 - t.dy)))
+    } else if side is Mid {
+        val m = side as Mid
+        if occurs(v, m.a) {
+            isolate(v, m.a, simplify(Extrap(other, m.b)))
+        } else {
+            isolate(v, m.b, simplify(Extrap(other, m.a)))
+        }
+    } else {
+        val ex = side as Extrap
+        if occurs(v, ex.mid) {
+            isolate(v, ex.mid, simplify(Mid(ex.other, other)))
+        } else {
+            isolate(v, ex.other, simplify(Extrap(ex.mid, other)))
+        }
+    }
+}
+
+fn unify(subst: Map[string, Expr], rawA: Expr, rawB: Expr): bool {
+    val a = simplify(applySubst(subst, rawA))
+    val b = simplify(applySubst(subst, rawB))
+
+    if exprEq(a, b) {
+        return false
+    }
+
+    if a is Var {
+        val v = (a as Var).name
+        if !occurs(v, b) {
+            subst.put(v, b)
+            return true
+        }
+        return false
+    }
+    if b is Var {
+        val v = (b as Var).name
+        if !occurs(v, a) {
+            subst.put(v, a)
+            return true
+        }
+        return false
+    }
+
+    var baseA = a
+    var adx = 0
+    var ady = 0
+    if a is Translate {
+        val ta = a as Translate
+        baseA = ta.p
+        adx = ta.dx
+        ady = ta.dy
+    }
+
+    var baseB = b
+    var bdx = 0
+    var bdy = 0
+    if b is Translate {
+        val tb = b as Translate
+        baseB = tb.p
+        bdx = tb.dx
+        bdy = tb.dy
+    }
+
+    val diffX = bdx - adx
+    val diffY = bdy - ady
+
+    if baseA is Var {
+        return unify(subst, baseA, simplify(makeTranslate(baseB, diffX, diffY)))
+    }
+    if baseB is Var {
+        return unify(subst, simplify(makeTranslate(baseA, 0 - diffX, 0 - diffY)), baseB)
+    }
+
+    if a is Translate && baseB is Point {
+        val pb = baseB as Point
+        return unify(subst, baseA, Point(pb.x + diffX, pb.y + diffY))
+    }
+    if b is Translate && baseA is Point {
+        val pa = baseA as Point
+        return unify(subst, Point(pa.x - diffX, pa.y - diffY), baseB)
+    }
+
+    if baseA is Mid && baseB is Mid {
+        val ma = baseA as Mid
+        val mb = baseB as Mid
+        if exprEq(ma.a, mb.a) {
+            return unify(subst, ma.b, simplify(makeTranslate(mb.b, 2 * diffX, 2 * diffY)))
+        }
+        if exprEq(ma.a, mb.b) {
+            return unify(subst, ma.b, simplify(makeTranslate(mb.a, 2 * diffX, 2 * diffY)))
+        }
+        if exprEq(ma.b, mb.a) {
+            return unify(subst, ma.a, simplify(makeTranslate(mb.b, 2 * diffX, 2 * diffY)))
+        }
+        if exprEq(ma.b, mb.b) {
+            return unify(subst, ma.a, simplify(makeTranslate(mb.a, 2 * diffX, 2 * diffY)))
+        }
+    }
+
+    val varsA: array[string] = []
+    collectVars(a, varsA)
+    for v in varsA {
+        if countVar(v, a) == 1 && countVar(v, b) == 0 {
+            subst.put(v, isolate(v, a, b))
+            return true
+        }
+    }
+
+    val varsB: array[string] = []
+    collectVars(b, varsB)
+    for v in varsB {
+        if countVar(v, b) == 1 && countVar(v, a) == 0 {
+            subst.put(v, isolate(v, b, a))
+            return true
+        }
+    }
+
+    false
+}
+
+fn solveAll(instrs: array[Instr]): Map[string, Expr] {
+    val subst: Map[string, Expr] = emptyMap()
+
+    for instr in instrs {
+        if instr is At {
+            val a = instr as At
+            unify(subst, Var(a.name), Point(a.x, a.y))
+        }
+    }
+
+    var changed = true
+    while changed {
+        changed = false
+        for instr in instrs {
+            if instr is From {
+                val f = instr as From
+                if unify(subst, Var(f.name), Translate(Var(f.ref), f.x, f.y)) {
+                    changed = true
+                }
+            }
+        }
+        for instr in instrs {
+            if instr is Between {
+                val bt = instr as Between
+                if unify(subst, Var(bt.name), Mid(Var(bt.start), Var(bt.end))) {
+                    changed = true
+                }
+            }
+        }
+
+        val sExpr = applySubst(subst, Var("SHOVEL"))
+        val xExpr = applySubst(subst, Var("X"))
+        if sExpr is Point && xExpr is Point {
+            changed = false
+        }
+    }
+
+    subst
+}
+
+fn fmtExpr(e: Expr): string {
+    if e is Point {
+        val pt = e as Point
+        "${pt.x},${pt.y}"
+    } else if e is Var {
+        (e as Var).name
+    } else if e is Translate {
+        val t = e as Translate
+        "(${fmtExpr(t.p)} + ${t.dx},${t.dy})"
+    } else if e is Mid {
+        val m = e as Mid
+        "mid(${fmtExpr(m.a)}, ${fmtExpr(m.b)})"
+    } else {
+        val ex = e as Extrap
+        "extrap(${fmtExpr(ex.mid)}, ${fmtExpr(ex.other)})"
+    }
+}
+
+val instrs = parseInstrs(lines)
+val subst = solveAll(instrs)
+println("Part 1: ${fmtExpr(applySubst(subst, Var("SHOVEL")))}")
+println("Part 2: ${fmtExpr(applySubst(subst, Var("X")))}")
