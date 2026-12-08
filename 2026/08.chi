@@ -1,0 +1,34 @@
+import std/io.file { readString }
+
+val input = "08.txt.tst"
+//val input = "08.txt"
+
+val lines = readString(input).trim().split("\n")
+
+fn value(line: string): string {
+    line.split(": ")[2]
+}
+
+val seed = value(lines[1])
+val start = value(lines[2]).toInt()
+val length = value(lines[3]).toInt()
+val end = start + length - 1
+
+fn rev(str: string): string {
+    var out = ""
+    var i = str.len()
+    while i >= 1 {
+        out = out + str.substring(i, i)
+        i -= 1
+    }
+    out
+}
+
+var s = seed
+var n = 1
+while s.len() < end {
+    s = s + s.substring(n, n + n - 1).rev()
+    n += 1
+}
+
+println(s.substring(start, end))
