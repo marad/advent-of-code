@@ -1,7 +1,8 @@
 import std/io.file { readString }
+import std/math { sqrt }
 
-val input = "08.txt.tst"
-//val input = "08.txt"
+// val input = "08.txt.tst"
+val input = "08.txt"
 
 val lines = readString(input).trim().split("\n")
 
@@ -12,23 +13,44 @@ fn value(line: string): string {
 val seed = value(lines[1])
 val start = value(lines[2]).toInt()
 val length = value(lines[3]).toInt()
-val end = start + length - 1
 
-fn rev(str: string): string {
-    var out = ""
-    var i = str.len()
-    while i >= 1 {
-        out = out + str.substring(i, i)
-        i -= 1
+fn block(seedLength: int, n: int): { from: int, to: int } {
+    val from = seedLength + 1 + (n - 1) * n / 2
+    { from: from, to: from + n - 1 }
+}
+
+// Largest n with block(seedLength, n).from <= pos, from n(n-1)/2 <= pos - seedLength - 1.
+fn stepOf(seedLength: int, pos: int): int {
+    val q = pos - seedLength - 1
+    ((1.0 + sqrt((1 + 8 * q).toFloat())) / 2.0).toInt()
+}
+
+// Step n copies positions n..2n-1 in reverse, so the first letter of the block comes from 2n-1.
+fn prevPos(seedLength: int, pos: int): int {
+    val n = stepOf(seedLength, pos)
+    val offset = pos - block(seedLength, n).from
+    2 * n - 1 - offset
+}
+
+fn posInSeed(seedLength: int, pos: int): int {
+    var p = pos
+    while p > seedLength {
+        p = prevPos(seedLength, p)
     }
-    out
+    p
 }
 
-var s = seed
-var n = 1
-while s.len() < end {
-    s = s + s.substring(n, n + n - 1).rev()
-    n += 1
+fn solve(seed: string, start: int, length: int): string {
+    val seedLength = seed.len()
+    var password = ""
+    var pos = start
+    while pos <= start + length - 1 {
+        val i = posInSeed(seedLength, pos)
+        password = password + seed.substring(i, i)
+        pos += 1
+    }
+    password
 }
 
-println(s.substring(start, end))
+println("Part 1: ${solve(seed, start, length)}")
+println("Part 2: ${solve(seed, start + 100000000000000, length)}")
