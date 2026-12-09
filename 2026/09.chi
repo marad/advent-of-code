@@ -1,0 +1,829 @@
+import std/io.file { readString }
+import std/lang.map { emptyMap }
+
+//val input = "09.txt.tst"
+val input = "09.txt"
+
+val obstruction = 0 // #
+val damaged = 1     // .
+val vertical = 2    // |
+val horizontal = 3  // -
+val downRight = 4   // F
+val downLeft = 5    // 7
+val upRight = 6     // L
+val upLeft = 7      // J
+
+val tileCodes = emptyMap[string, int]()
+tileCodes.put("#", obstruction)
+tileCodes.put(".", damaged)
+tileCodes.put("|", vertical)
+tileCodes.put("-", horizontal)
+tileCodes.put("F", downRight)
+tileCodes.put("7", downLeft)
+tileCodes.put("L", upRight)
+tileCodes.put("J", upLeft)
+
+val lines = readString(input).trim().split("\n")
+
+// Row-major: tile in row y, column x (both 1-based) is at (y - 1) * width + x.
+type Board = { board: array[int], width: int }
+
+fn load(lines: array[string]): Board {
+    val tiles: array[int] = []
+    for line in lines {
+        var i = 1
+        while i <= line.len() {
+            tiles.push(tileCodes.get(line.substring(i, i)) as int)
+            i += 1
+        }
+    }
+    { board: tiles, width: lines[1].len() }
+}
+
+fn baseTime(tile: int): int {
+    when {
+        tile == vertical -> 2
+        tile == horizontal -> 3
+        tile == downRight -> 5
+        tile == downLeft -> 7
+        tile == upRight -> 11
+        tile == upLeft -> 13
+        else -> 0
+    }
+}
+
+fn printTime(b: Board): int {
+    var total = 0
+    for i, tile in b.board {
+        val col = (i - 1) % b.width
+        val row = (i - 1 - col) / b.width
+        total += baseTime(tile) * (1 + row + 1000 * col)
+    }
+    total
+}
+
+val up = 1
+val down = 2
+val left = 3
+val right = 4
+val directions = [up, down, left, right]
+
+fn opposite(dir: int): int {
+    when {
+        dir == up -> down
+        dir == down -> up
+        dir == left -> right
+        else -> left
+    }
+}
+
+fn connects(tile: int, dir: int): bool {
+    when {
+        dir == up -> tile == vertical || tile == upRight || tile == upLeft
+        dir == down -> tile == vertical || tile == downRight || tile == downLeft
+        dir == left -> tile == horizontal || tile == downLeft || tile == upLeft
+        else -> tile == horizontal || tile == downRight || tile == upRight
+    }
+}
+
+// Index of the neighbouring tile, or 0 when it would fall off the board.
+fn neighbour(b: Board, i: int, dir: int): int {
+    val col = (i - 1) % b.width
+    when {
+        dir == up -> if i > b.width { i - b.width } else { 0 }
+        dir == down -> if i + b.width <= b.board.size() { i + b.width } else { 0 }
+        dir == left -> if col > 0 { i - 1 } else { 0 }
+        else -> if col < b.width - 1 { i + 1 } else { 0 }
+    }
+}
+
+// Signal can come from a damaged neighbour or from a trace pointing back at tile i.
+fn canConnect(b: Board, i: int, dir: int): bool {
+    val n = neighbour(b, i, dir)
+    if n == 0 {
+        false
+    } else {
+        val t = b.board[n]
+        t == damaged || connects(t, opposite(dir))
+    }
+}
+
+fn openDirections(b: Board, i: int): array[int] {
+    val open: array[int] = []
+    for dir in directions {
+        if canConnect(b, i, dir) {
+            open.push(dir)
+        }
+    }
+    open
+}
+
+// a and b come from openDirections, so a is earlier than b in `directions`.
+fn shapeFor(a: int, b: int): int {
+    when {
+        a == up && b == down -> vertical
+        a == up && b == left -> upLeft
+        a == up && b == right -> upRight
+        a == down && b == left -> downLeft
+        a == down && b == right -> downRight
+        else -> horizontal
+    }
+}
+
+// Neighbour in `dir` is a trace pointing back at tile i.
+fn enters(b: Board, i: int, dir: int): bool {
+    val n = neighbour(b, i, dir)
+    n != 0 && connects(b.board[n], opposite(dir))
+}
+
+fn deduce(b: Board) {
+    var changed = true
+    while changed {
+        changed = false
+        var i = 1
+        while i <= b.board.size() {
+            if b.board[i] == damaged {
+                val open = openDirections(b, i)
+                val entering: array[int] = []
+                for dir in directions {
+                    if enters(b, i, dir) {
+                        entering.push(dir)
+                    }
+                }
+                val shape = when {
+                    entering.size() == 2 -> shapeFor(entering[1], entering[2])
+                    open.size() == 2 -> shapeFor(open[1], open[2])
+                    else -> damaged
+                }
+                if shape != damaged {
+                    b.board[i] = shape
+                    changed = true
+                }
+            }
+            i += 1
+        }
+    }
+}
+
+val tileChars = ["#", ".", "|", "-", "F", "7", "L", "J"]
+
+fn show(b: Board) {
+    var row = ""
+    for i, tile in b.board {
+        row = row + tileChars[tile + 1]
+        if i % b.width == 0 {
+            println(row)
+            row = ""
+        }
+    }
+}
+
+val shapes = [vertical, horizontal, downRight, downLeft, upRight, upLeft]
+
+// Damaged neighbours allow anything; any other neighbour (edge and # included)
+// requires the shape to point at it exactly when it points back.
+fn shapeFits(b: Board, i: int, shape: int): bool {
+    for dir in directions {
+        val n = neighbour(b, i, dir)
+        val free = n != 0 && b.board[n] == damaged
+        if !free && connects(shape, dir) != enters(b, i, dir) {
+            return false
+        }
+    }
+    true
+}
+
+fn options(b: Board, i: int): array[int] {
+    val result: array[int] = []
+    for shape in shapes {
+        if shapeFits(b, i, shape) {
+            result.push(shape)
+        }
+    }
+    result
+}
+
+fn isSingleLoop(b: Board): bool {
+    var start = 0
+    var traces = 0
+    for i, tile in b.board {
+        if tile != obstruction {
+            traces += 1
+            if start == 0 {
+                start = i
+            }
+        }
+    }
+    var cur = start
+    var prevDir = 0
+    var length = 0
+    while length == 0 || cur != start {
+        if length > traces {
+            return false
+        }
+        var next = 0
+        var nextDir = 0
+        for dir in directions {
+            if nextDir == 0 && connects(b.board[cur], dir) && (prevDir == 0 || dir != opposite(prevDir)) {
+                nextDir = dir
+            }
+        }
+        next = neighbour(b, cur, nextDir)
+        if nextDir == 0 || next == 0 || !connects(b.board[next], opposite(nextDir)) {
+            return false
+        }
+        cur = next
+        prevDir = nextDir
+        length += 1
+    }
+    length == traces
+}
+
+var totalDamaged = 0
+var calls = 0
+var lowestDepth = 0
+
+// Per depth (index depth + 1): which option is being tried and how many there are.
+val choiceAt: array[int] = []
+val optionsAt: array[int] = []
+
+// Share of the search tree already finished, counting every option at a level
+// as an equal slice of its parent's slice.
+fn treeProgress(depth: int): float {
+    var done = 0.0
+    var slice = 1.0
+    var k = 1
+    while k <= depth {
+        val n = optionsAt[k].toFloat()
+        done = done + slice * (choiceAt[k] - 1).toFloat() / n
+        slice = slice / n
+        k += 1
+    }
+    done
+}
+
+fn reportProgress(depth: int) {
+    calls += 1
+    if depth < lowestDepth {
+        lowestDepth = depth
+    }
+    if calls % 100 == 0 {
+        println("tree ${treeProgress(depth) * 100.0}%, depth ${depth}/${totalDamaged}, lowest depth since last line ${lowestDepth}, calls ${calls}")
+        lowestDepth = depth
+    }
+}
+
+// Fills the board in place; on failure every tile it touched is damaged again.
+// depth = number of tiles filled so far.
+fn fill(b: Board, depth: int): bool {
+    reportProgress(depth)
+    var best = 0
+    var bestOptions: array[int] = []
+    for i, tile in b.board {
+        if tile == damaged {
+            val opts = options(b, i)
+            if opts.size() == 0 {
+                return false
+            }
+            if best == 0 || opts.size() < bestOptions.size() {
+                best = i
+                bestOptions = opts
+            }
+        }
+    }
+    if best == 0 {
+        return isSingleLoop(b)
+    }
+    optionsAt[depth + 1] = bestOptions.size()
+    for k, shape in bestOptions {
+        choiceAt[depth + 1] = k
+        b.board[best] = shape
+        if fill(b, depth + 1) {
+            return true
+        }
+    }
+    b.board[best] = damaged
+    false
+}
+
+// Groups of damaged tiles touching each other (up/down/left/right).
+fn clusters(b: Board): array[array[int]] {
+    val result: array[array[int]] = []
+    val seen: array[bool] = []
+    for tile in b.board {
+        seen.push(false)
+    }
+    for i, tile in b.board {
+        if tile == damaged && !seen[i] {
+            val cluster: array[int] = []
+            val stack = [i]
+            seen[i] = true
+            while stack.size() > 0 {
+                val cur = stack.pop()
+                cluster.push(cur)
+                for dir in directions {
+                    val n = neighbour(b, cur, dir)
+                    if n != 0 && b.board[n] == damaged && !seen[n] {
+                        seen[n] = true
+                        stack.push(n)
+                    }
+                }
+            }
+            result.push(cluster)
+        }
+    }
+    result
+}
+
+// Follows the traces from tile i. True when they come back to i in a loop
+// shorter than all `traces` non-# tiles; a damaged tile on the way means the path is still open.
+fn closesShortLoop(b: Board, i: int, traces: int): bool {
+    var cur = i
+    var cameFrom = 0
+    var steps = 0
+    while steps <= traces {
+        var dir = 0
+        for d in directions {
+            if dir == 0 && d != cameFrom && connects(b.board[cur], d) {
+                dir = d
+            }
+        }
+        val next = neighbour(b, cur, dir)
+        if dir == 0 || next == 0 || b.board[next] == damaged {
+            return false
+        }
+        steps += 1
+        if next == i {
+            return steps < traces
+        }
+        cur = next
+        cameFrom = opposite(dir)
+    }
+    false
+}
+
+// Every locally valid filling of the cluster that closes no loop shorter than the whole board,
+// as shapes in the order of `cluster`. Leaves the cluster damaged again when done.
+fn fillCluster(b: Board, cluster: array[int], result: array[array[int]], traces: int) {
+    var best = 0
+    var bestOptions: array[int] = []
+    var deadEnd = false
+    for i in cluster {
+        if b.board[i] == damaged {
+            val opts = options(b, i)
+            if opts.size() == 0 {
+                deadEnd = true
+            }
+            if best == 0 || opts.size() < bestOptions.size() {
+                best = i
+                bestOptions = opts
+            }
+        }
+    }
+    if !deadEnd && best == 0 && !cluster.any { i -> closesShortLoop(b, i, traces) } {
+        result.push(cluster.map { i -> b.board[i] })
+    }
+    if !deadEnd && best != 0 {
+        for shape in bestOptions {
+            b.board[best] = shape
+            fillCluster(b, cluster, result, traces)
+        }
+        b.board[best] = damaged
+    }
+}
+
+var checked = 0
+var combinations = 1.0
+
+fn combine(b: Board, cs: array[array[int]], fillings: array[array[array[int]]], k: int): bool {
+    if k > cs.size() {
+        checked += 1
+        if checked % 1000 == 0 {
+            println("combining: checked ${checked} of ${combinations} (${checked.toFloat() * 100.0 / combinations}%)")
+        }
+        return isSingleLoop(b)
+    }
+    val cluster = cs[k]
+    for filling in fillings[k] {
+        for j, i in cluster {
+            b.board[i] = filling[j]
+        }
+        if combine(b, cs, fillings, k + 1) {
+            return true
+        }
+    }
+    for i in cluster {
+        b.board[i] = damaged
+    }
+    false
+}
+
+// Rows and columns are 0-based and inclusive.
+type Rect = { r1: int, r2: int, c1: int, c2: int }
+
+fn height(b: Board): int {
+    b.board.size() / b.width
+}
+
+fn at(b: Board, row: int, col: int): int {
+    row * b.width + col + 1
+}
+
+fn rowOf(b: Board, i: int): int {
+    (i - 1 - (i - 1) % b.width) / b.width
+}
+
+fn colOf(b: Board, i: int): int {
+    (i - 1) % b.width
+}
+
+fn inRect(b: Board, rect: Rect, i: int): bool {
+    val row = rowOf(b, i)
+    val col = colOf(b, i)
+    i != 0 && row >= rect.r1 && row <= rect.r2 && col >= rect.c1 && col <= rect.c2
+}
+
+fn perimeter(b: Board, rect: Rect): array[int] {
+    val result: array[int] = []
+    var col = rect.c1
+    while col <= rect.c2 {
+        result.push(at(b, rect.r1, col))
+        if rect.r2 != rect.r1 {
+            result.push(at(b, rect.r2, col))
+        }
+        col += 1
+    }
+    var row = rect.r1 + 1
+    while row < rect.r2 {
+        result.push(at(b, row, rect.c1))
+        if rect.c2 != rect.c1 {
+            result.push(at(b, row, rect.c2))
+        }
+        row += 1
+    }
+    result
+}
+
+// Number of trace connections leading out of the rectangle, or -1 when its border has a damaged tile.
+fn rectExits(b: Board, rect: Rect): int {
+    var exits = 0
+    for i in perimeter(b, rect) {
+        if b.board[i] == damaged {
+            return -1
+        }
+        for dir in directions {
+            if connects(b.board[i], dir) && !inRect(b, rect, neighbour(b, i, dir)) {
+                exits += 1
+            }
+        }
+    }
+    exits
+}
+
+fn rectTiles(b: Board, rect: Rect): array[int] {
+    val result: array[int] = []
+    var row = rect.r1
+    while row <= rect.r2 {
+        var col = rect.c1
+        while col <= rect.c2 {
+            result.push(at(b, row, col))
+            col += 1
+        }
+        row += 1
+    }
+    result
+}
+
+fn rowClean(b: Board, row: int, c1: int, c2: int): bool {
+    var col = c1
+    while col <= c2 {
+        if b.board[at(b, row, col)] == damaged {
+            return false
+        }
+        col += 1
+    }
+    true
+}
+
+fn colClean(b: Board, col: int, r1: int, r2: int): bool {
+    var row = r1
+    while row <= r2 {
+        if b.board[at(b, row, col)] == damaged {
+            return false
+        }
+        row += 1
+    }
+    true
+}
+
+// Starts from the cluster's bounding box and moves each side outward, one side at a time,
+// until that side has no damaged tile. Widening one side can put damaged tiles on the
+// others, so the sides are rechecked until none moves.
+// exits is -1 when a side would have to move past the board edge.
+fn findRect(b: Board, cluster: array[int]): { rect: Rect, exits: int } {
+    var r1 = height(b)
+    var r2 = 0
+    var c1 = b.width
+    var c2 = 0
+    for i in cluster {
+        val row = rowOf(b, i)
+        val col = colOf(b, i)
+        if row < r1 { r1 = row }
+        if row > r2 { r2 = row }
+        if col < c1 { c1 = col }
+        if col > c2 { c2 = col }
+    }
+    var changed = true
+    var hitEdge = false
+    while changed && !hitEdge {
+        changed = false
+        while !hitEdge && !rowClean(b, r1, c1, c2) {
+            if r1 == 0 {
+                hitEdge = true
+            } else {
+                r1 -= 1
+                changed = true
+            }
+        }
+        while !hitEdge && !rowClean(b, r2, c1, c2) {
+            if r2 == height(b) - 1 {
+                hitEdge = true
+            } else {
+                r2 += 1
+                changed = true
+            }
+        }
+        while !hitEdge && !colClean(b, c1, r1, r2) {
+            if c1 == 0 {
+                hitEdge = true
+            } else {
+                c1 -= 1
+                changed = true
+            }
+        }
+        while !hitEdge && !colClean(b, c2, r1, r2) {
+            if c2 == b.width - 1 {
+                hitEdge = true
+            } else {
+                c2 += 1
+                changed = true
+            }
+        }
+    }
+    val rect = { r1: r1, r2: r2, c1: c1, c2: c2 }
+    { rect: rect, exits: if hitEdge { -1 } else { rectExits(b, rect) } }
+}
+
+// Traces inside the rectangle form one path from one exit to the other through every non-# tile.
+fn isSinglePath(b: Board, rect: Rect): bool {
+    val tiles = rectTiles(b, rect)
+    var traces = 0
+    var start = 0
+    var startDir = 0
+    for i in tiles {
+        if b.board[i] != obstruction {
+            traces += 1
+        }
+    }
+    for i in perimeter(b, rect) {
+        for dir in directions {
+            if start == 0 && connects(b.board[i], dir) && !inRect(b, rect, neighbour(b, i, dir)) {
+                start = i
+                startDir = dir
+            }
+        }
+    }
+    var cur = start
+    var cameFrom = startDir
+    var visited = 1
+    while visited <= traces {
+        var nextDir = 0
+        for dir in directions {
+            if nextDir == 0 && dir != cameFrom && connects(b.board[cur], dir) {
+                nextDir = dir
+            }
+        }
+        val next = neighbour(b, cur, nextDir)
+        if !inRect(b, rect, next) {
+            return visited == traces
+        }
+        if !connects(b.board[next], opposite(nextDir)) {
+            return false
+        }
+        cur = next
+        cameFrom = opposite(nextDir)
+        visited += 1
+    }
+    false
+}
+
+// Prefix sums over the board, so any rectangle side or area is summed in constant time.
+// Row prefixes: index r * (width + 1) + n + 1 holds the count over the first n columns of row r.
+// Column prefixes: index c * (height + 1) + n + 1 holds the count over the first n rows of column c.
+// dots2d: index r * (width + 1) + c + 1 holds the count of damaged tiles in rows < r and columns < c.
+type Pre = {
+    dotRow: array[int],
+    dotCol: array[int],
+    upRow: array[int],
+    downRow: array[int],
+    leftCol: array[int],
+    rightCol: array[int],
+    dots2d: array[int]
+}
+
+fn rowPrefix(b: Board, pred: (int) -> bool): array[int] {
+    val result: array[int] = []
+    var r = 0
+    while r < height(b) {
+        var acc = 0
+        result.push(0)
+        var c = 0
+        while c < b.width {
+            if pred(b.board[at(b, r, c)]) {
+                acc += 1
+            }
+            result.push(acc)
+            c += 1
+        }
+        r += 1
+    }
+    result
+}
+
+fn colPrefix(b: Board, pred: (int) -> bool): array[int] {
+    val result: array[int] = []
+    var c = 0
+    while c < b.width {
+        var acc = 0
+        result.push(0)
+        var r = 0
+        while r < height(b) {
+            if pred(b.board[at(b, r, c)]) {
+                acc += 1
+            }
+            result.push(acc)
+            r += 1
+        }
+        c += 1
+    }
+    result
+}
+
+fn dotsPrefix2d(b: Board): array[int] {
+    val w = b.width + 1
+    val result: array[int] = []
+    var r = 0
+    while r <= height(b) {
+        var c = 0
+        while c <= b.width {
+            if r == 0 || c == 0 {
+                result.push(0)
+            } else {
+                val here = if b.board[at(b, r - 1, c - 1)] == damaged { 1 } else { 0 }
+                result.push(result[(r - 1) * w + c + 1] + result[r * w + c] - result[(r - 1) * w + c] + here)
+            }
+            c += 1
+        }
+        r += 1
+    }
+    result
+}
+
+fn prefixes(b: Board): Pre {
+    {
+        dotRow: rowPrefix(b) { t -> t == damaged },
+        dotCol: colPrefix(b) { t -> t == damaged },
+        upRow: rowPrefix(b) { t -> connects(t, up) },
+        downRow: rowPrefix(b) { t -> connects(t, down) },
+        leftCol: colPrefix(b) { t -> connects(t, left) },
+        rightCol: colPrefix(b) { t -> connects(t, right) },
+        dots2d: dotsPrefix2d(b)
+    }
+}
+
+fn rowSum(b: Board, pre: array[int], r: int, c1: int, c2: int): int {
+    pre[r * (b.width + 1) + c2 + 2] - pre[r * (b.width + 1) + c1 + 1]
+}
+
+fn colSum(b: Board, pre: array[int], c: int, r1: int, r2: int): int {
+    pre[c * (height(b) + 1) + r2 + 2] - pre[c * (height(b) + 1) + r1 + 1]
+}
+
+fn dotsIn(b: Board, p: Pre, rect: Rect): int {
+    val w = b.width + 1
+    p.dots2d[(rect.r2 + 1) * w + rect.c2 + 2] - p.dots2d[rect.r1 * w + rect.c2 + 2] - p.dots2d[(rect.r2 + 1) * w + rect.c1 + 1] + p.dots2d[rect.r1 * w + rect.c1 + 1]
+}
+
+// Every rectangle with no damaged tile on its border, exactly two traces leaving it
+// and at least one damaged tile inside.
+// A border side that already has a damaged tile stays dirty when that side gets longer,
+// which is why the inner loops stop instead of skipping.
+fn findAllRects(b: Board, p: Pre): array[Rect] {
+    val result: array[Rect] = []
+    var r1 = 0
+    while r1 < height(b) {
+        var c1 = 0
+        while c1 < b.width {
+            var c2 = c1
+            while c2 < b.width && rowSum(b, p.dotRow, r1, c1, c2) == 0 {
+                var r2 = r1
+                while r2 < height(b) && colSum(b, p.dotCol, c1, r1, r2) == 0 && colSum(b, p.dotCol, c2, r1, r2) == 0 {
+                    if rowSum(b, p.dotRow, r2, c1, c2) == 0 {
+                        val rect = { r1: r1, r2: r2, c1: c1, c2: c2 }
+                        if dotsIn(b, p, rect) > 0 {
+                            val exits = rowSum(b, p.upRow, r1, c1, c2) + rowSum(b, p.downRow, r2, c1, c2) + colSum(b, p.leftCol, c1, r1, r2) + colSum(b, p.rightCol, c2, r1, r2)
+                            if exits == 2 {
+                                result.push(rect)
+                            }
+                        }
+                    }
+                    r2 += 1
+                }
+                c2 += 1
+            }
+            c1 += 1
+        }
+        r1 += 1
+    }
+    result
+}
+
+fn area(rect: Rect): int {
+    (rect.r2 - rect.r1 + 1) * (rect.c2 - rect.c1 + 1)
+}
+
+fn containsRect(outer: Rect, inner: Rect): bool {
+    outer.r1 <= inner.r1 && outer.r2 >= inner.r2 && outer.c1 <= inner.c1 && outer.c2 >= inner.c2
+}
+
+// Number of combinations of the clusters' fillings that make the rectangle one path.
+fn countPaths(b: Board, rect: Rect, cs: array[array[int]], fillings: array[array[array[int]]], ids: array[int], j: int): int {
+    if j > ids.size() {
+        return if isSinglePath(b, rect) { 1 } else { 0 }
+    }
+    val cluster = cs[ids[j]]
+    var total = 0
+    for filling in fillings[ids[j]] {
+        for t, i in cluster {
+            b.board[i] = filling[t]
+        }
+        total += countPaths(b, rect, cs, fillings, ids, j + 1)
+    }
+    for i in cluster {
+        b.board[i] = damaged
+    }
+    total
+}
+
+val board = load(lines)
+deduce(board)
+
+println("Part 1: ${board.printTime()}")
+
+val cs = clusters(board)
+println("Clusters: ${cs.size()}")
+val traces = board.board.count { t -> t != obstruction }
+
+// Clusters with exactly one filling are written into the board for good, which lets
+// closesShortLoop see further in the clusters that are left. Repeat until no cluster gets solved.
+var openClusters = cs
+var fillings: array[array[array[int]]] = []
+var round = 0
+var solvedInRound = 1
+while solvedInRound > 0 {
+    round += 1
+    solvedInRound = 0
+    combinations = 1.0
+    val stillOpen: array[array[int]] = []
+    val roundFillings: array[array[array[int]]] = []
+    val histogram = emptyMap[int, int]()
+    for cluster in openClusters {
+        val result: array[array[int]] = []
+        fillCluster(board, cluster, result, traces)
+        if result.size() == 1 {
+            for j, i in cluster {
+                board.board[i] = result[1][j]
+            }
+            solvedInRound += 1
+        } else {
+            stillOpen.push(cluster)
+            roundFillings.push(result)
+            combinations = combinations * result.size().toFloat()
+            histogram.put(result.size(), histogram.getOrDefault(result.size(), 0) + 1)
+        }
+    }
+    openClusters = stillOpen
+    fillings = roundFillings
+    println("round ${round}: solved ${solvedInRound}, open ${openClusters.size()}, combinations ${combinations}")
+    val sizes = histogram.keys()
+    sizes.sort()
+    for n in sizes {
+        println("  ${n} fillings: ${histogram.get(n)} clusters")
+    }
+}
+
+if combine(board, openClusters, fillings, 1) {
+    println("Part 2: ${board.printTime()}")
+} else {
+    println("Part 2: no single loop found")
+}

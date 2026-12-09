@@ -4,6 +4,15 @@ import std/math { sqrt }
 // val input = "08.txt.tst"
 val input = "08.txt"
 
+
+// Note to self
+// Trik jest w tym, że start kolejnych bloków wypada z każdym krokiem coraz dalej (bo bloki zwiększają się o 1)
+// Więc żeby znaleźć początek bloku n trzeba policzyć sumę ciągu arytmetycznego a1=1, r=1 (czyli 1,2,3,4...) dla kroku n
+
+// A reszta jest już prostsza - trzeba iść jakby "od tyłu" dla każdej pozycji z hasła (mamy konkretny indeks)
+// trzeba wyznaczyć krok z którego pochodzi (n) i potem można wyznaczyć indeks poprzedniego kroku z którego litera pochodzi 
+// i tak powtarzać aż indeks wpadnie w `seed`. 
+
 val lines = readString(input).trim().split("\n")
 
 fn value(line: string): string {
