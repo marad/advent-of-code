@@ -1,0 +1,167 @@
+import std/io.file { readString }
+
+// val input = "11.txt.tst"
+val input = "11.txt"
+
+fn transpileLine(line: string): string {
+    val parts = line.trim().split(" if ")
+    val stmt = parts[1]
+    if parts.size() == 2 {
+        val cond = parts[2]
+        "if $cond {\n    $stmt\n}"
+    } else {
+        stmt
+    }
+}
+
+fn transpile(lines: array[string], initialAcc: int): string {
+    val out: array[string] = ["var acc = $initialAcc"]
+    for line in lines {
+        val trimmed = line.trim()
+        if trimmed.len() > 0 {
+            out.push(transpileLine(trimmed))
+        }
+    }
+    out.push("println(\"Part 1: \$acc\")")
+    out.joinToStringWithSeparator("\n")
+}
+
+type Instr = {
+    op: string,
+    x: int,
+    condOp: string,
+    condVal: int
+}
+
+type Interval = {
+    lo: int,
+    hi: int
+}
+
+fn parseInstr(line: string): Instr {
+    val parts = line.trim().split(" if ")
+    val stmtTokens = parts[1].split(" ")
+    val isAdd = stmtTokens[3] == "acc"
+    val op = if isAdd { "add" } else { "sub" }
+    val x = if isAdd { stmtTokens[5].toInt() } else { stmtTokens[3].toInt() }
+
+    var condOp = ""
+    var condVal = 0
+    if parts.size() == 2 {
+        val condTokens = parts[2].split(" ")
+        condOp = condTokens[2]
+        condVal = condTokens[3].toInt()
+    }
+
+    { op: op, x: x, condOp: condOp, condVal: condVal }
+}
+
+fn invertInterval(instr: Instr, iv: Interval): Interval {
+    if instr.op == "add" {
+        { lo: iv.lo - instr.x, hi: iv.hi - instr.x }
+    } else {
+        { lo: instr.x - iv.hi, hi: instr.x - iv.lo }
+    }
+}
+
+fn addIfValid(out: array[Interval], lo: int, hi: int) {
+    if lo <= hi {
+        out.push({ lo: lo, hi: hi })
+    }
+}
+
+fn mergeIntervals(intervals: array[Interval]): array[Interval] {
+    if intervals.size() <= 1 {
+        return intervals
+    }
+    intervals.sortWith { a, b -> a.lo < b.lo || (a.lo == b.lo && a.hi < b.hi) }
+    val merged: array[Interval] = []
+    var curLo = intervals[1].lo
+    var curHi = intervals[1].hi
+    var idx = 2
+    while idx <= intervals.size() {
+        val iv = intervals[idx]
+        if iv.lo <= curHi + 1 {
+            if iv.hi > curHi {
+                curHi = iv.hi
+            }
+        } else {
+            merged.push({ lo: curLo, hi: curHi })
+            curLo = iv.lo
+            curHi = iv.hi
+        }
+        idx += 1
+    }
+    merged.push({ lo: curLo, hi: curHi })
+    merged
+}
+
+fn countValidInputs(lines: array[string], targetAcc: int): int {
+    val instrs: array[Instr] = []
+    for line in lines {
+        val trimmed = line.trim()
+        if trimmed.len() > 0 {
+            instrs.push(parseInstr(trimmed))
+        }
+    }
+
+    var current: array[Interval] = [{ lo: targetAcc, hi: targetAcc }]
+
+    var i = instrs.size()
+    while i >= 1 {
+        val instr = instrs[i]
+        val nextIntervals: array[Interval] = []
+
+        for iv in current {
+            if instr.condOp == "" {
+                nextIntervals.push(invertInterval(instr, iv))
+            } else if instr.condOp == "<" {
+                val inv = invertInterval(instr, iv)
+                val execHi = if inv.hi < instr.condVal - 1 { inv.hi } else { instr.condVal - 1 }
+                addIfValid(nextIntervals, inv.lo, execHi)
+
+                val skipLo = if iv.lo > instr.condVal { iv.lo } else { instr.condVal }
+                addIfValid(nextIntervals, skipLo, iv.hi)
+            } else {
+                val inv = invertInterval(instr, iv)
+                val execLo = if inv.lo > instr.condVal + 1 { inv.lo } else { instr.condVal + 1 }
+                addIfValid(nextIntervals, execLo, inv.hi)
+
+                val skipHi = if iv.hi < instr.condVal { iv.hi } else { instr.condVal }
+                addIfValid(nextIntervals, iv.lo, skipHi)
+            }
+        }
+
+        current = mergeIntervals(nextIntervals)
+        i -= 1
+    }
+
+    var total = 0
+    for iv in current {
+        total += iv.hi - iv.lo + 1
+    }
+    total
+}
+
+fn formatInt(n: int): string {
+    if n == 0 {
+        return "0"
+    }
+    val neg = n < 0
+    var x = if neg { 0 - n } else { n }
+    val digits: array[string] = []
+    while x > 0 {
+        val d = x % 10
+        digits.push("$d")
+        x = (x - d) / 10
+    }
+    val s = digits.reverse().joinToStringWithSeparator("")
+    if neg { "-$s" } else { s }
+}
+
+val lines = readString(input).trim().split("\n")
+val code = transpile(lines, 2026)
+eval(code)
+
+val part2 = countValidInputs(lines, 2026)
+println("Part 2: ${formatInt(part2)}")
