@@ -1,0 +1,390 @@
+import std/io.file { readString }
+import std/lang.map { Map, emptyMap }
+import std/lang.set { Set, emptySet }
+import std/utils { range }
+
+//val input = "10.txt.tst"
+ val input = "10.txt"
+
+val INF = 1000000000
+
+type Edge = { to: int, dir: string }
+type Neighbors = array[Edge]
+type Area = {
+    numNodes: int,
+    adj: array[Neighbors],
+    start: int,
+    goal: int,
+    move: array[array[int]],
+    distToGoal: array[int]
+}
+type NodeHeapItem = { node: int, dist: int }
+type AStarItem = { key: string, positions: array[int], g: int, f: int }
+
+fn parseMaps(text: string): array[array[string]] {
+    val maps: array[array[string]] = []
+    var current: array[string] = []
+    for rawLine in text.trim().split("\n") {
+        val line = rawLine.trim()
+        if line.len() == 0 {
+            if current.size() > 0 {
+                maps.push(current)
+                current = []
+            }
+        } else {
+            current.push(line)
+        }
+    }
+    if current.size() > 0 {
+        maps.push(current)
+    }
+    maps
+}
+
+fn findWallColumns(rows: array[string]): array[int] {
+    val width = rows[1].len()
+    val cols: array[int] = []
+    for c in range(1, width + 1) {
+        var allWall = true
+        for row in rows {
+            if row.substring(c, c) != "#" {
+                allWall = false
+            }
+        }
+        if allWall {
+            cols.push(c)
+        }
+    }
+    cols
+}
+
+fn nodeHeapPush(heap: array[NodeHeapItem], item: NodeHeapItem) {
+    heap.push(item)
+    var i = heap.size()
+    var done = false
+    while i > 1 && !done {
+        val parent = (i - (i % 2)) / 2
+        if heap[i].dist < heap[parent].dist {
+            val tmp = heap[parent]
+            heap[parent] = heap[i]
+            heap[i] = tmp
+            i = parent
+        } else {
+            done = true
+        }
+    }
+}
+
+fn nodeHeapPop(heap: array[NodeHeapItem]): NodeHeapItem {
+    val top = heap[1]
+    val last = heap[heap.size()]
+    heap.pop()
+    val n = heap.size()
+    if n > 0 {
+        heap[1] = last
+        var i = 1
+        var done = false
+        while !done {
+            val left = 2 * i
+            val right = 2 * i + 1
+            var smallest = i
+            if left <= n && heap[left].dist < heap[smallest].dist {
+                smallest = left
+            }
+            if right <= n && heap[right].dist < heap[smallest].dist {
+                smallest = right
+            }
+            if smallest != i {
+                val tmp = heap[i]
+                heap[i] = heap[smallest]
+                heap[smallest] = tmp
+                i = smallest
+            } else {
+                done = true
+            }
+        }
+    }
+    top
+}
+
+fn dijkstraDistances(numNodes: int, adj: array[Neighbors], source: int): array[int] {
+    val dist: array[int] = []
+    val visited: array[bool] = []
+    for i in range(1, numNodes + 1) {
+        dist.push(INF)
+        visited.push(false)
+    }
+
+    val queue: array[NodeHeapItem] = []
+    dist[source] = 0
+    nodeHeapPush(queue, { node: source, dist: 0 })
+
+    while queue.size() > 0 {
+        val current = nodeHeapPop(queue)
+        if !visited[current.node] {
+            visited[current.node] = true
+            for edge in adj[current.node] {
+                val nb = edge.to
+                if !visited[nb] {
+                    val newDist = current.dist + 1
+                    if newDist < dist[nb] {
+                        dist[nb] = newDist
+                        nodeHeapPush(queue, { node: nb, dist: newDist })
+                    }
+                }
+            }
+        }
+    }
+
+    dist
+}
+
+fn buildArea(rows: array[string], leftCol: int, rightCol: int): Area {
+    val height = rows.size()
+    val cellIds: Map[string, int] = emptyMap()
+    var numNodes = 0
+    var start = 0
+    var goal = 0
+
+    for r in range(1, height + 1) {
+        val row = rows[r]
+        for c in range(leftCol, rightCol + 1) {
+            val ch = row.substring(c, c)
+            if ch != "#" {
+                numNodes += 1
+                cellIds.put("$r,$c", numNodes)
+                if ch == "@" {
+                    start = numNodes
+                } else if ch == "S" {
+                    goal = numNodes
+                }
+            }
+        }
+    }
+
+    val adj: array[Neighbors] = []
+    val moveU: array[int] = []
+    val moveD: array[int] = []
+    val moveL: array[int] = []
+    val moveR: array[int] = []
+    for u in range(1, numNodes + 1) {
+        val emptyNb: Neighbors = []
+        adj.push(emptyNb)
+        moveU.push(u)
+        moveD.push(u)
+        moveL.push(u)
+        moveR.push(u)
+    }
+
+    for r in range(1, height + 1) {
+        val row = rows[r]
+        for c in range(leftCol, rightCol + 1) {
+            val ch = row.substring(c, c)
+            if ch != "#" {
+                val u = cellIds.get("$r,$c") as int
+                if r > 1 && rows[r - 1].substring(c, c) != "#" {
+                    val v = cellIds.get("${r - 1},$c") as int
+                    moveU[u] = v
+                    adj[u].push({ to: v, dir: "U" })
+                }
+                if r < height && rows[r + 1].substring(c, c) != "#" {
+                    val v = cellIds.get("${r + 1},$c") as int
+                    moveD[u] = v
+                    adj[u].push({ to: v, dir: "D" })
+                }
+                if c > leftCol && row.substring(c - 1, c - 1) != "#" {
+                    val v = cellIds.get("$r,${c - 1}") as int
+                    moveL[u] = v
+                    adj[u].push({ to: v, dir: "L" })
+                }
+                if c < rightCol && row.substring(c + 1, c + 1) != "#" {
+                    val v = cellIds.get("$r,${c + 1}") as int
+                    moveR[u] = v
+                    adj[u].push({ to: v, dir: "R" })
+                }
+            }
+        }
+    }
+
+    val distToGoal = dijkstraDistances(numNodes, adj, goal)
+    {
+        numNodes: numNodes,
+        adj: adj,
+        start: start,
+        goal: goal,
+        move: [moveU, moveD, moveL, moveR],
+        distToGoal: distToGoal
+    }
+}
+
+fn splitIntoAreas(rows: array[string]): array[Area] {
+    val wallCols = findWallColumns(rows)
+    val areas: array[Area] = []
+    for i in range(1, wallCols.size()) {
+        val leftCol = wallCols[i]
+        val rightCol = wallCols[i + 1]
+        if rightCol > leftCol + 1 {
+            areas.push(buildArea(rows, leftCol, rightCol))
+        }
+    }
+    areas
+}
+
+fn astarBetter(a: AStarItem, b: AStarItem): bool {
+    if a.f != b.f {
+        a.f < b.f
+    } else {
+        a.g > b.g
+    }
+}
+
+fn astarHeapPush(heap: array[AStarItem], item: AStarItem) {
+    heap.push(item)
+    var i = heap.size()
+    var done = false
+    while i > 1 && !done {
+        val parent = (i - (i % 2)) / 2
+        if astarBetter(heap[i], heap[parent]) {
+            val tmp = heap[parent]
+            heap[parent] = heap[i]
+            heap[i] = tmp
+            i = parent
+        } else {
+            done = true
+        }
+    }
+}
+
+fn astarHeapPop(heap: array[AStarItem]): AStarItem {
+    val top = heap[1]
+    val last = heap[heap.size()]
+    heap.pop()
+    val n = heap.size()
+    if n > 0 {
+        heap[1] = last
+        var i = 1
+        var done = false
+        while !done {
+            val left = 2 * i
+            val right = 2 * i + 1
+            var best = i
+            if left <= n && astarBetter(heap[left], heap[best]) {
+                best = left
+            }
+            if right <= n && astarBetter(heap[right], heap[best]) {
+                best = right
+            }
+            if best != i {
+                val tmp = heap[i]
+                heap[i] = heap[best]
+                heap[best] = tmp
+                i = best
+            } else {
+                done = true
+            }
+        }
+    }
+    top
+}
+
+fn stateKey(positions: array[int]): string {
+    val parts: array[string] = []
+    for p in positions {
+        parts.push("$p")
+    }
+    parts.joinToStringWithSeparator(",")
+}
+
+fn heuristic(areas: array[Area], positions: array[int]): int {
+    var maxDist = 0
+    for i, area in areas {
+        val d = area.distToGoal[positions[i]]
+        if d > maxDist {
+            maxDist = d
+        }
+    }
+    maxDist
+}
+
+fn astarBroadcast(areas: array[Area]): int {
+    val numRobots = areas.size()
+    val startPos: array[int] = []
+    val goalPos: array[int] = []
+    for area in areas {
+        startPos.push(area.start)
+        goalPos.push(area.goal)
+    }
+
+    val startKey = stateKey(startPos)
+    val goalKey = stateKey(goalPos)
+
+    val gScore: Map[string, int] = emptyMap()
+    val closed: Set[string] = emptySet()
+    val queue: array[AStarItem] = []
+
+    val startH = heuristic(areas, startPos)
+    gScore.put(startKey, 0)
+    astarHeapPush(queue, { key: startKey, positions: startPos, g: 0, f: startH })
+
+    while queue.size() > 0 {
+        val current = astarHeapPop(queue)
+        if !closed.contains(current.key) {
+            closed.add(current.key)
+            if current.key == goalKey {
+                return current.g
+            }
+
+            val nextG = current.g + 1
+            for dirIdx in range(1, 5) {
+                val nextPos: array[int] = []
+                var changed = false
+                for i in range(1, numRobots + 1) {
+                    val curNode = current.positions[i]
+                    val nextNode = areas[i].move[dirIdx][curNode]
+                    if nextNode != curNode {
+                        changed = true
+                    }
+                    nextPos.push(nextNode)
+                }
+
+                if changed {
+                    val nextKey = stateKey(nextPos)
+                    if !closed.contains(nextKey) {
+                        val prevG = gScore.get(nextKey)
+                        val isBetter = if prevG == unit {
+                            true
+                        } else {
+                            nextG < (prevG as int)
+                        }
+                        if isBetter {
+                            val h = heuristic(areas, nextPos)
+                            gScore.put(nextKey, nextG)
+                            astarHeapPush(queue, { key: nextKey, positions: nextPos, g: nextG, f: nextG + h })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    0 - 1
+}
+
+val maps = parseMaps(readString(input))
+
+var part1 = 1
+var part2 = 1
+for idx, rows in maps {
+    val areas = splitIntoAreas(rows)
+    var mapSum = 0
+    for area in areas {
+        mapSum += area.distToGoal[area.start]
+    }
+    val broadcastSteps = astarBroadcast(areas)
+    println("Map $idx: part1=$mapSum, part2=$broadcastSteps")
+    part1 *= mapSum
+    part2 *= broadcastSteps
+}
+
+println("Part 1: $part1")
+println("Part 2: $part2")
